@@ -116,10 +116,28 @@ test.describe('leitura da pasta no navegador', () => {
   }) => {
     const lerBase64 = (n: string) => readFileSync(join(RAW, n)).toString('base64');
     const inicial = ['1001', '1002', '1004', '1005'].map((n) => [n, lerBase64(n)]);
+    // Ler de volta do IndexedDB um handle do OPFS fecha o Chromium sem tela do CI (docs/DECISOES.md).
+    // Por isso o teste responde a leitura de aguas_central_pasta/pasta/raiz com a pasta do OPFS.
+    await page.addInitScript(() => {
+      const original = IDBObjectStore.prototype.get;
+      IDBObjectStore.prototype.get = function (chave) {
+        const banco = this.transaction.db.name;
+        if (banco !== 'aguas_central_pasta' || this.name !== 'pasta' || chave !== 'raiz')
+          return original.call(this, chave);
+        const pedido = { result: undefined as unknown, onsuccess: null as (() => void) | null };
+        void navigator.storage
+          .getDirectory()
+          .then((opfs) => opfs.getDirectoryHandle('OneDrive'))
+          .then((raiz) => (pedido.result = raiz))
+          .catch(() => undefined)
+          .then(() => pedido.onsuccess?.());
+        return pedido as unknown as IDBRequest;
+      };
+    });
     await page.goto('./');
 
     // Uma pasta real do sistema de arquivos privado do navegador (OPFS) faz o papel da pasta-raiz
-    // conectada na Central de links, com a mesma API (entries, getFile, handle no IndexedDB).
+    // conectada na Central de links, com a mesma API (entries, getFile).
     const gravar = async (arquivos: string[][]) => {
       await page.evaluate(async (lista) => {
         const opfs = await navigator.storage.getDirectory();
@@ -132,19 +150,6 @@ test.describe('leitura da pasta no navegador', () => {
           await w.write(Uint8Array.from(atob(b64!), (c) => c.charCodeAt(0)));
           await w.close();
         }
-        await new Promise<void>((ok, erro) => {
-          const r = indexedDB.open('aguas_central_pasta', 1);
-          r.onupgradeneeded = () => r.result.createObjectStore('pasta');
-          r.onerror = () => erro(r.error);
-          r.onsuccess = () => {
-            const tx = r.result.transaction('pasta', 'readwrite');
-            tx.objectStore('pasta').put(raiz, 'raiz');
-            tx.oncomplete = () => {
-              r.result.close();
-              ok();
-            };
-          };
-        });
       }, arquivos);
     };
     await expect(page.getByText(/Nenhuma pasta conectada na Central de links ainda/)).toBeVisible();
