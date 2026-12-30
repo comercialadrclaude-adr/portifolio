@@ -3,7 +3,6 @@ import { fmtData, fmtDataHora } from '@/lib/format';
 import {
   AlertTriangle,
   CheckCircle2,
-  FolderOpen,
   Info,
   Loader2,
   RefreshCw,
@@ -16,10 +15,6 @@ import { rotuloOrigem, suportaConexaoDePasta, useDadosLocais } from './dadosLoca
 
 const TITULO = 'fonte-dados-titulo';
 
-// `webkitdirectory` (escolher uma pasta em navegadores sem a File System Access API) não está
-// nos tipos do React.
-const ATRIBUTOS_PASTA = { webkitdirectory: '' } as Record<string, string>;
-
 /** Gaveta para ler a pasta dos KMZ (ou arquivos soltos) e atualizar o painel neste navegador. */
 export function FonteDados({ aberta, onFechar }: { aberta: boolean; onFechar: () => void }) {
   const origem = useDadosLocais((s) => s.origem);
@@ -27,17 +22,15 @@ export function FonteDados({ aberta, onFechar }: { aberta: boolean; onFechar: ()
   const trabalho = useDadosLocais((s) => s.trabalho);
   const aviso = useDadosLocais((s) => s.aviso);
   const pastaLembrada = useDadosLocais((s) => s.pastaLembrada);
-  const { conectarPasta, atualizarDaPasta, importarArquivos, voltarAosPublicados } =
-    useDadosLocais.getState();
+  const { atualizarDaPasta, importarArquivos, voltarAosPublicados } = useDadosLocais.getState();
 
-  const inputPasta = useRef<HTMLInputElement>(null);
   const inputArquivos = useRef<HTMLInputElement>(null);
   const lendo = trabalho.status === 'lendo';
   const comPastaDireta = suportaConexaoDePasta();
 
   const aoEscolher = (e: ChangeEvent<HTMLInputElement>) => {
     const arquivos = Array.from(e.target.files ?? []);
-    e.target.value = ''; // permite escolher a mesma pasta de novo depois
+    e.target.value = ''; // permite escolher os mesmos arquivos de novo depois
     if (arquivos.length) void importarArquivos(arquivos);
   };
 
@@ -64,9 +57,10 @@ export function FonteDados({ aberta, onFechar }: { aberta: boolean; onFechar: ()
 
       <div className="space-y-5 px-5 py-5 text-sm">
         <p>
-          Escolha a pasta do OneDrive que está sincronizada <strong>neste computador</strong>. O
-          painel lê os arquivos aqui no navegador e faz todos os cálculos localmente: nada é enviado
-          a servidor algum, e não precisa de senha nem de autorização da TI.
+          A pasta é conectada uma vez só, na <strong>Central de links</strong>. Este painel acha
+          nela a pasta <strong>Extensões de Rede</strong>, lê os arquivos aqui no navegador e faz
+          todos os cálculos localmente: nada é enviado a servidor algum, e não precisa de senha nem
+          de autorização da TI.
         </p>
 
         {origem && (
@@ -143,47 +137,20 @@ export function FonteDados({ aberta, onFechar }: { aberta: boolean; onFechar: ()
         )}
 
         <div className="flex flex-wrap gap-2">
-          {comPastaDireta ? (
-            pastaLembrada ? (
-              <>
-                <Botao
-                  variante="primario"
-                  disabled={lendo}
-                  onClick={() => void atualizarDaPasta()}
-                  icone={<RefreshCw size={14} aria-hidden />}
-                >
-                  Atualizar da pasta “{pastaLembrada}”
-                </Botao>
-                <Botao
-                  disabled={lendo}
-                  onClick={() => void conectarPasta()}
-                  icone={<FolderOpen size={14} aria-hidden />}
-                >
-                  Trocar de pasta
-                </Botao>
-              </>
-            ) : (
-              <Botao
-                variante="primario"
-                disabled={lendo}
-                onClick={() => void conectarPasta()}
-                icone={<FolderOpen size={14} aria-hidden />}
-              >
-                Conectar pasta
-              </Botao>
-            )
-          ) : (
+          {comPastaDireta && (
             <Botao
               variante="primario"
               disabled={lendo}
-              onClick={() => inputPasta.current?.click()}
-              icone={<FolderOpen size={14} aria-hidden />}
+              data-pasta-atualizar=""
+              onClick={() => void atualizarDaPasta()}
+              icone={<RefreshCw size={14} aria-hidden />}
             >
-              Escolher pasta
+              {pastaLembrada ? `Atualizar da pasta “${pastaLembrada}”` : 'Atualizar da pasta'}
             </Botao>
           )}
           <Botao
             disabled={lendo}
+            data-pasta-ignora=""
             onClick={() => inputArquivos.current?.click()}
             icone={<Upload size={14} aria-hidden />}
           >
@@ -201,16 +168,6 @@ export function FonteDados({ aberta, onFechar }: { aberta: boolean; onFechar: ()
           )}
         </div>
 
-        <input
-          ref={inputPasta}
-          type="file"
-          multiple
-          hidden
-          aria-label="Escolher a pasta dos KMZ"
-          data-testid="entrada-pasta"
-          onChange={aoEscolher}
-          {...ATRIBUTOS_PASTA}
-        />
         <input
           ref={inputArquivos}
           type="file"
@@ -237,8 +194,8 @@ export function FonteDados({ aberta, onFechar }: { aberta: boolean; onFechar: ()
           </li>
           {!comPastaDireta && (
             <li>
-              Este navegador não deixa lembrar a pasta. No Chrome ou no Edge, o botão “Conectar
-              pasta” guarda a pasta e atualiza com um clique.
+              Este navegador não lê a pasta da Central de links. Use o Chrome ou o Edge, ou importe
+              os arquivos.
             </li>
           )}
         </ul>

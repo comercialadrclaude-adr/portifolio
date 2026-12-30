@@ -13,4 +13,5 @@ void Promise.race([useDadosLocais.getState().restaurar(), limite]).finally(() =>
       <App />
     </StrictMode>,
   );
+  void useDadosLocais.getState().iniciarPasta();
 });

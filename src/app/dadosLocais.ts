@@ -5,25 +5,21 @@ import { create } from 'zustand';
 import {
   deLista,
   ErroPasta,
-  escolherPasta,
-  garantirPermissao,
   impressao,
   listarPasta,
   nomesUnicos,
-  suportaPasta,
   type ArquivoPasta,
   type HandlePasta,
 } from '@/lib/pasta/arquivos';
 import {
-  esquecerTudo,
-  guardarPasta,
+  esquecerResultado,
   guardarResultado,
-  lerNomePasta,
   lerPasta,
   lerResultado,
   type OrigemDados,
   type ResultadoSalvo,
 } from '@/lib/pasta/armazenamento';
+import { PastaDoPainel, type EstadoPasta } from '@/lib/pasta/central';
 import { processar } from '@/lib/pasta/cliente';
 import type { ResumoPipeline } from '@/lib/pasta/pipeline';
 
@@ -44,11 +40,14 @@ interface Estado {
   aviso: string | null;
   /** Havia dados guardados de uma versão anterior do painel; é preciso ler a pasta de novo. */
   desatualizado: boolean;
-  /** Nome da pasta lembrada neste navegador (permite "Atualizar" com um clique). */
+  /** Nome da pasta em uso: a do painel ou, antes da leitura, a conectada na Central de links. */
   pastaLembrada: string | null;
+  /** Situação da pasta da Central de links, para o aviso no topo. `null` = nada a mostrar. */
+  estadoPasta: EstadoPasta | null;
 
   restaurar: () => Promise<void>;
-  conectarPasta: () => Promise<void>;
+  /** Ao abrir: lê a pasta da Central sozinho ou espera um clique para liberar a leitura. */
+  iniciarPasta: () => Promise<void>;
   atualizarDaPasta: (forcar?: boolean) => Promise<void>;
   importarArquivos: (arquivos: File[]) => Promise<void>;
   voltarAosPublicados: () => Promise<void>;
@@ -63,9 +62,28 @@ const INICIAL = {
   aviso: null,
   desatualizado: false,
   pastaLembrada: null,
+  estadoPasta: null as EstadoPasta | null,
 };
 
-export const suportaConexaoDePasta = suportaPasta;
+export const suportaConexaoDePasta = () => PastaDoPainel.suporta();
+
+// Quem escolheu "Voltar aos dados publicados" continua neles ao reabrir, até pedir para ler a pasta.
+const SO_PUBLICADOS = 'painel-r4:so-publicados';
+const soPublicados = () => {
+  try {
+    return localStorage.getItem(SO_PUBLICADOS) === '1';
+  } catch {
+    return false;
+  }
+};
+const marcarSoPublicados = (sim: boolean) => {
+  try {
+    if (sim) localStorage.setItem(SO_PUBLICADOS, '1');
+    else localStorage.removeItem(SO_PUBLICADOS);
+  } catch {
+    // sem armazenamento: vale só nesta visita
+  }
+};
 
 /** Nome da origem quando os arquivos foram escolhidos soltos (sem uma pasta). */
 const NOME_ARQUIVOS = 'Arquivos selecionados';
@@ -79,8 +97,6 @@ export function rotuloOrigem(o: OrigemDados): string {
 export function origemEmFrase(o: OrigemDados): string {
   return o.nome === NOME_ARQUIVOS ? 'dos arquivos selecionados' : `da pasta “${o.nome}”`;
 }
-
-let pastaAtual: HandlePasta | null = null;
 
 // --- Endereços temporários para o mapa (o MapLibre busca as camadas por URL) -------------------
 const urls = new Map<string, string>();
@@ -142,6 +158,9 @@ export const useDadosLocais = create<Estado>()((set, get) => {
           lidoEm: new Date().toISOString(),
           arquivosLidos: lista.length,
           impressao: impressao(lista),
+          maisRecente: PastaDoPainel.maisRecente(
+            lista.map((a) => ({ nome: a.nome, modificado: a.arquivo.lastModified })),
+          ),
         },
         resumo: saida.resumo,
         arquivos: saida.arquivos,
@@ -159,6 +178,7 @@ export const useDadosLocais = create<Estado>()((set, get) => {
     try {
       lista = await listarPasta(pasta);
     } catch (e) {
+      if (PastaDoPainel.sumiu(e)) throw e; // pasta renomeada ou movida: o aviso é o da Central
       set({
         trabalho: {
           status: 'erro',
@@ -179,13 +199,41 @@ export const useDadosLocais = create<Estado>()((set, get) => {
     await processarLista(lista, { nome: pasta.name, via: 'pasta' });
   }
 
+  // A leitura pedida por clique (Atualizar, Carregar) lê a pasta-raiz se a subpasta não for achada; a
+  // automática não, porque o painel já mostra os dados publicados.
+  let pedida = false;
+  let forcarLeitura = false;
+  const ligacao = PastaDoPainel.liga<HandlePasta>({
+    painel: 'extensoes',
+    reserva: () => lerPasta(),
+    estado: (e) => {
+      if (e.tipo === 'clique') set({ pastaLembrada: e.nome });
+      if (e.tipo === 'lendo' || e.tipo === 'lido') return;
+      set({ estadoPasta: e });
+      if (e.tipo === 'erro') set({ trabalho: { status: 'erro', mensagem: e.texto } });
+    },
+    ler: async ({ pasta, propria }) => {
+      set({ pastaLembrada: pasta.name });
+      if (!propria && !pedida) {
+        set({
+          estadoPasta: {
+            tipo: 'nao-achou',
+            nome: pasta.name,
+            texto: `Não achei a pasta “Extensões de Rede” em “${pasta.name}”. O painel mostra os dados publicados.`,
+          },
+        });
+        return;
+      }
+      await lerPastaEProcessar(pasta, forcarLeitura);
+    },
+  });
+
   return {
     ...INICIAL,
 
     async restaurar() {
-      // Só o resultado e o nome da pasta (texto): o handle é lido sob demanda, em atualizarDaPasta.
-      const [salvo, nomePasta] = await Promise.all([lerResultado(), lerNomePasta()]);
-      set({ pastaLembrada: nomePasta });
+      // Só o resultado: a pasta é procurada depois que o painel abriu, em iniciarPasta.
+      const salvo = await lerResultado();
       if (salvo?.assinatura === __PIPELINE_ASSINATURA__) aplicar(salvo);
       else if (salvo) {
         // o painel foi atualizado: os dados guardados têm o formato da versão anterior
@@ -197,36 +245,20 @@ export const useDadosLocais = create<Estado>()((set, get) => {
       }
     },
 
-    async conectarPasta() {
-      let pasta: HandlePasta;
-      try {
-        pasta = await escolherPasta();
-      } catch (e) {
-        // fechar a janela de escolha não é erro
-        if (e instanceof DOMException && e.name === 'AbortError') return;
-        set({ trabalho: { status: 'erro', mensagem: mensagemDe(e) } });
-        return;
-      }
-      pastaAtual = pasta;
-      await guardarPasta(pasta);
-      set({ pastaLembrada: pasta.name });
-      await lerPastaEProcessar(pasta, true);
+    async iniciarPasta() {
+      if (soPublicados()) return;
+      pedida = false;
+      forcarLeitura = false;
+      const abriu = await ligacao.iniciar();
+      // à espera do clique: a leitura que ele dispara foi pedida pela pessoa
+      if (!abriu) pedida = true;
     },
 
     async atualizarDaPasta(forcar = false) {
-      pastaAtual ??= await lerPasta();
-      if (!pastaAtual) return get().conectarPasta();
-      if (!(await garantirPermissao(pastaAtual))) {
-        set({
-          trabalho: {
-            status: 'erro',
-            mensagem:
-              'O navegador não liberou a leitura da pasta. Clique em "Atualizar" e permita.',
-          },
-        });
-        return;
-      }
-      await lerPastaEProcessar(pastaAtual, forcar);
+      marcarSoPublicados(false);
+      pedida = true;
+      forcarLeitura = forcar;
+      await ligacao.carregar();
     },
 
     async importarArquivos(arquivos) {
@@ -237,16 +269,14 @@ export const useDadosLocais = create<Estado>()((set, get) => {
         set({ trabalho: { status: 'erro', mensagem: mensagemDe(e) } });
         return;
       }
-      // Seleção de pasta por <input>: a primeira parte do caminho relativo é o nome da pasta.
-      const raiz = lista[0]?.caminho.includes('/') ? lista[0].caminho.split('/')[0] : null;
-      await processarLista(lista, { nome: raiz ?? NOME_ARQUIVOS, via: 'arquivos' });
+      await processarLista(lista, { nome: NOME_ARQUIVOS, via: 'arquivos' });
     },
 
     async voltarAosPublicados() {
       soltarUrls();
-      pastaAtual = null;
-      await esquecerTudo();
-      set((s) => ({ ...INICIAL, versao: s.versao + 1 }));
+      marcarSoPublicados(true);
+      await esquecerResultado();
+      set((s) => ({ ...INICIAL, pastaLembrada: s.pastaLembrada, versao: s.versao + 1 }));
     },
   };
 });

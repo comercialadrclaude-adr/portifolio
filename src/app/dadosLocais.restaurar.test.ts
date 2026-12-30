@@ -2,15 +2,12 @@ import type { ResultadoSalvo } from '@/lib/pasta/armazenamento';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const lerResultado = vi.fn();
-const lerNomePasta = vi.fn();
 const lerPasta = vi.fn();
 vi.mock('@/lib/pasta/armazenamento', () => ({
   lerResultado: () => lerResultado(),
-  lerNomePasta: () => lerNomePasta(),
   lerPasta: () => lerPasta(),
-  guardarPasta: vi.fn(),
   guardarResultado: vi.fn(),
-  esquecerTudo: vi.fn(),
+  esquecerResultado: vi.fn(),
 }));
 const processar = vi.fn();
 vi.mock('@/lib/pasta/cliente', () => ({ processar: (...a: unknown[]) => processar(...a) }));
@@ -32,8 +29,6 @@ const salvo = (assinatura: string): ResultadoSalvo => ({
 
 beforeEach(async () => {
   lerResultado.mockReset();
-  lerNomePasta.mockReset();
-  lerNomePasta.mockResolvedValue(null);
   lerPasta.mockReset();
   lerPasta.mockResolvedValue(null);
   processar.mockReset();
@@ -43,15 +38,13 @@ beforeEach(async () => {
 describe('restaurar ao abrir o painel', () => {
   it('abre já com os dados da pasta lidos na visita anterior', async () => {
     lerResultado.mockResolvedValue(salvo(__PIPELINE_ASSINATURA__));
-    lerNomePasta.mockResolvedValue('Interior');
     await useDadosLocais.getState().restaurar();
 
     const s = useDadosLocais.getState();
     expect(s.origem?.nome).toBe('Interior');
     expect(s.textos).toEqual({ 'manifest.json': '{"modo":"completo"}' });
-    expect(s.pastaLembrada).toBe('Interior');
     expect(s.desatualizado).toBe(false);
-    // abrir o painel nunca desserializa o handle da pasta: ele só é lido ao atualizar
+    // restaurar só lê o resultado guardado: a pasta é procurada depois que o painel abriu
     expect(lerPasta).not.toHaveBeenCalled();
   });
 
@@ -74,11 +67,11 @@ describe('restaurar ao abrir o painel', () => {
     expect(s.desatualizado).toBe(false);
   });
 
-  it('ao atualizar, lê o handle guardado só nesse momento e reprocessa', async () => {
+  it('ao atualizar, lê a pasta e reprocessa', async () => {
     lerResultado.mockResolvedValue(salvo(__PIPELINE_ASSINATURA__));
-    lerNomePasta.mockResolvedValue('Interior');
     await useDadosLocais.getState().restaurar();
 
+    vi.stubGlobal('showDirectoryPicker', () => undefined);
     const arquivo = new File(['PK'], '111');
     lerPasta.mockResolvedValue({
       kind: 'directory',
