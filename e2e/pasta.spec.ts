@@ -111,60 +111,70 @@ test.describe('leitura da pasta no navegador', () => {
     expect(origem).toMatch(/^blob:/);
   });
 
-  test('conectar pasta de verdade: lê, só reprocessa se mudar e lembra a pasta ao recarregar', async ({
+  test('pasta da Central de links: lê só a subpasta do painel, só reprocessa se mudar e lembra a pasta ao recarregar', async ({
     page,
   }) => {
     const lerBase64 = (n: string) => readFileSync(join(RAW, n)).toString('base64');
     const inicial = ['1001', '1002', '1004', '1005'].map((n) => [n, lerBase64(n)]);
     await page.goto('./');
 
-    // O seletor nativo não é automatizável: uma pasta real do sistema de arquivos privado do
-    // navegador (OPFS) faz o papel dela, com a mesma API (entries, getFile, handle no IndexedDB).
-    const gravar = async (arquivos: string[][], substituirSeletor: boolean) => {
-      await page.evaluate(
-        async ([lista, trocar]) => {
-          const raiz = await navigator.storage.getDirectory();
-          const pasta = await raiz.getDirectoryHandle('Interior', { create: true });
-          for (const [nome, b64] of lista as string[][]) {
-            const f = await pasta.getFileHandle(nome!, { create: true });
-            const w = await f.createWritable();
-            await w.write(Uint8Array.from(atob(b64!), (c) => c.charCodeAt(0)));
-            await w.close();
-          }
-          if (trocar)
-            (window as unknown as { showDirectoryPicker: unknown }).showDirectoryPicker =
-              async () => pasta;
-        },
-        [arquivos, substituirSeletor] as const,
-      );
+    // Uma pasta real do sistema de arquivos privado do navegador (OPFS) faz o papel da pasta-raiz
+    // conectada na Central de links, com a mesma API (entries, getFile, handle no IndexedDB).
+    const gravar = async (arquivos: string[][]) => {
+      await page.evaluate(async (lista) => {
+        const opfs = await navigator.storage.getDirectory();
+        const raiz = await opfs.getDirectoryHandle('OneDrive', { create: true });
+        await raiz.getDirectoryHandle('Metas 2026', { create: true });
+        const pasta = await raiz.getDirectoryHandle('Extensões de Rede R4', { create: true });
+        for (const [nome, b64] of lista) {
+          const f = await pasta.getFileHandle(nome!, { create: true });
+          const w = await f.createWritable();
+          await w.write(Uint8Array.from(atob(b64!), (c) => c.charCodeAt(0)));
+          await w.close();
+        }
+        await new Promise<void>((ok, erro) => {
+          const r = indexedDB.open('aguas_central_pasta', 1);
+          r.onupgradeneeded = () => r.result.createObjectStore('pasta');
+          r.onerror = () => erro(r.error);
+          r.onsuccess = () => {
+            const tx = r.result.transaction('pasta', 'readwrite');
+            tx.objectStore('pasta').put(raiz, 'raiz');
+            tx.oncomplete = () => {
+              r.result.close();
+              ok();
+            };
+          };
+        });
+      }, arquivos);
     };
-    await gravar(inicial, true);
+    await expect(page.getByText(/Nenhuma pasta conectada na Central de links ainda/)).toBeVisible();
+    await gravar(inicial);
+    await page.reload();
+    await expect(page.getByText(/Pasta do painel encontrada: Extensões de Rede R4/)).toBeVisible();
 
     await abrirGaveta(page);
     const gaveta = page.getByRole('dialog', { name: 'Atualizar dados' });
-    await gaveta.getByRole('button', { name: 'Conectar pasta' }).click();
     await expect(gaveta.getByText('Base usada')).toBeVisible({ timeout: 150_000 });
-    await expect(gaveta.getByText('Pasta “Interior”', { exact: true })).toBeVisible();
+    await expect(gaveta.getByText('Pasta “Extensões de Rede R4”', { exact: true })).toBeVisible();
     await expect(
-      gaveta.getByRole('button', { name: /Atualizar da pasta “Interior”/ }),
+      gaveta.getByRole('button', { name: /Atualizar da pasta “Extensões de Rede R4”/ }),
     ).toBeVisible();
     await expect(
       gaveta.getByText('Arquivos', { exact: true }).locator('xpath=following-sibling::dd[1]'),
     ).toHaveText('4');
 
     // sem mudança na pasta, atualizar só avisa
-    await gaveta.getByRole('button', { name: /Atualizar da pasta “Interior”/ }).click();
+    await gaveta.getByRole('button', { name: /Atualizar da pasta “Extensões de Rede R4”/ }).click();
     await expect(gaveta.getByText(/A pasta não mudou/)).toBeVisible({ timeout: 30_000 });
 
     // com um arquivo novo na pasta, relê e reprocessa
-    await gravar([['1003', lerBase64('1003')]], false);
-    await gaveta.getByRole('button', { name: /Atualizar da pasta “Interior”/ }).click();
+    await gravar([['1003', lerBase64('1003')]]);
+    await gaveta.getByRole('button', { name: /Atualizar da pasta “Extensões de Rede R4”/ }).click();
     await expect(
       gaveta.getByText('Arquivos', { exact: true }).locator('xpath=following-sibling::dd[1]'),
     ).toHaveText('5', { timeout: 150_000 });
 
-    // ao recarregar, o painel abre com os dados da pasta e lembra o nome dela; o handle
-    // guardado só é lido quando se clica em atualizar (nunca na abertura)
+    // ao recarregar, o painel abre com os dados da pasta e a confere de novo sozinho
     await page.keyboard.press('Escape');
     await page.reload();
     await expect(
@@ -172,7 +182,9 @@ test.describe('leitura da pasta no navegador', () => {
     ).toBeVisible();
     await abrirGaveta(page);
     await expect(
-      page.getByRole('dialog').getByRole('button', { name: /Atualizar da pasta “Interior”/ }),
+      page
+        .getByRole('dialog')
+        .getByRole('button', { name: /Atualizar da pasta “Extensões de Rede R4”/ }),
     ).toBeVisible();
   });
 

@@ -103,7 +103,14 @@ describe('voltar aos publicados', () => {
   });
 });
 
-describe('pasta conectada (File System Access API)', () => {
+// Sem IndexedDB no jsdom, a pasta da Central fica vazia e vale a reserva (a que o painel guardava antes).
+const lerPasta = vi.fn();
+vi.mock('@/lib/pasta/armazenamento', async (original) => ({
+  ...(await original<typeof import('@/lib/pasta/armazenamento')>()),
+  lerPasta: () => lerPasta(),
+}));
+
+describe('pasta da Central de links', () => {
   function pastaFalsa(arquivos: File[]): HandlePasta {
     return {
       kind: 'directory',
@@ -120,16 +127,14 @@ describe('pasta conectada (File System Access API)', () => {
 
   it('atualizar sem mudança na pasta não processa de novo; com mudança, processa', async () => {
     const arquivos = [kmz('111'), kmz('222')];
-    vi.stubGlobal('showDirectoryPicker', async () => pastaFalsa(arquivos));
-    vi.stubGlobal(
-      'window',
-      Object.assign(window, { showDirectoryPicker: async () => pastaFalsa(arquivos) }),
-    );
+    vi.stubGlobal('showDirectoryPicker', () => undefined);
+    lerPasta.mockResolvedValue(pastaFalsa(arquivos));
 
-    await useDadosLocais.getState().conectarPasta();
+    await useDadosLocais.getState().atualizarDaPasta();
     expect(processar).toHaveBeenCalledTimes(1);
     expect(useDadosLocais.getState().origem).toMatchObject({ via: 'pasta', nome: 'Interior' });
     expect(useDadosLocais.getState().pastaLembrada).toBe('Interior');
+    expect(useDadosLocais.getState().origem?.maisRecente).toEqual({ quando: 1, nome: '111' });
 
     await useDadosLocais.getState().atualizarDaPasta();
     expect(processar).toHaveBeenCalledTimes(1);
@@ -144,17 +149,14 @@ describe('pasta conectada (File System Access API)', () => {
     expect(processar).toHaveBeenCalledTimes(3);
   });
 
-  it('fechar a janela de escolha da pasta não é erro', async () => {
-    vi.stubGlobal(
-      'window',
-      Object.assign(window, {
-        showDirectoryPicker: async () => {
-          throw new DOMException('cancelado', 'AbortError');
-        },
-      }),
+  it('sem pasta na Central, explica como conectar e mantém os dados publicados', async () => {
+    vi.stubGlobal('showDirectoryPicker', () => undefined);
+    lerPasta.mockResolvedValue(null);
+    await useDadosLocais.getState().atualizarDaPasta();
+    expect(useDadosLocais.getState().estadoPasta).toMatchObject({ tipo: 'sem-pasta' });
+    expect(useDadosLocais.getState().estadoPasta?.texto).toMatch(
+      /^Nenhuma pasta conectada na Central de links ainda\./,
     );
-    await useDadosLocais.getState().conectarPasta();
-    expect(useDadosLocais.getState().trabalho).toEqual({ status: 'ocioso' });
     expect(processar).not.toHaveBeenCalled();
   });
 });

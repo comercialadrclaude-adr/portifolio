@@ -46,14 +46,25 @@ DATA_DIR=.fixture/real npm run dev
 
 ## Como atualizar os dados
 
-**Pela pasta do OneDrive, direto no navegador (padrão):** no menu lateral, clique em **Atualizar dados** e depois em **Conectar pasta**; escolha a pasta do OneDrive que está sincronizada no seu computador (com os KMZ, em subpastas ou sem extensão). O painel lê os arquivos, roda o mesmo pipeline do Python (via Pyodide, dentro de um Web Worker) e passa a mostrar os dados da pasta. Não precisa de senha, de aplicativo no Azure nem de autorização da TI, e **nada é enviado a servidor algum**.
+**Pela pasta conectada na Central de links (padrão):** ao abrir, o painel acha a pasta **Extensões de Rede** (com os KMZ, em subpastas ou sem extensão), lê os arquivos, roda o mesmo pipeline do Python (via Pyodide, dentro de um Web Worker) e passa a mostrar os dados da pasta. Não precisa de senha, de aplicativo no Azure nem de autorização da TI, e **nada é enviado a servidor algum**.
 
-- Nas próximas vezes, **Atualizar da pasta** relê a pasta com um clique (o navegador pede para liberar a leitura de novo). Se nada mudou, avisa e não reprocessa.
-- A pasta e o resultado ficam guardados neste navegador (IndexedDB). **Voltar aos dados publicados** apaga tudo.
-- Em navegadores sem a API de pastas (Firefox, Safari, celular), use **Escolher pasta** ou **Importar arquivos**; funciona igual, só não lembra a pasta.
+- **Atualizar dados > Atualizar da pasta** relê a pasta. Se nada mudou, avisa e não reprocessa.
+- O resultado fica guardado neste navegador (IndexedDB). **Voltar aos dados publicados** o apaga, e o painel fica nos publicados até alguém clicar em **Atualizar da pasta**.
+- Se a pasta **Extensões de Rede** não for achada, o painel fica nos dados publicados; a pasta-raiz só é lida inteira se alguém clicar em **Atualizar da pasta**.
+- No Firefox, no Safari e no celular, use **Importar arquivos**.
 - Na primeira leitura o navegador baixa cerca de 20 MB (Python, numpy, shapely, pyproj e lxml, do jsDelivr) e guarda para as próximas. Com a base inteira (5.480 trechos, 12 arquivos) o cálculo leva por volta de 20 s em um computador comum.
 - Os dados da pasta incluem a rede trecho a trecho (mapa e CSV de inconsistências), que o site publicado não traz. Eles ficam só no navegador de quem leu a pasta; as outras pessoas continuam vendo os dados publicados, a menos que leiam a pasta também.
 - Se um arquivo estiver só na nuvem (OneDrive "Arquivos Sob Demanda"), o navegador o baixa ao ler; se falhar, marque **Sempre manter neste dispositivo**.
+
+### Pasta conectada na Central de links
+
+O painel não tem botão de conectar pasta. A pasta é conectada uma vez, na [Central de links](https://comercialadrclaude-adr.github.io/Central-Comercial/), e vale para todos os painéis do mesmo endereço (Chrome ou Edge).
+
+- **Onde fica:** IndexedDB `aguas_central_pasta` (versão 1), loja `pasta`, chave `raiz`. Não mude esses nomes. A pasta que o painel guardava antes só é usada quando a Central não tem nenhuma.
+- **Qual pasta é lida:** a subpasta com "Extensões de Rede", "Portfólio" ou "Portifólio" no nome. A busca olha só o nome das pastas, até 3 níveis abaixo da conectada, e ignora as que começam com ponto. 
+- **Permissão:** com "Permitir em todas as visitas" a pasta abre sozinha. Sem isso, aparece o botão "Carregar a pasta", e o primeiro clique em qualquer lugar também carrega.
+- **Data embaixo do nome:** a data de modificação do arquivo mais recente entre os carregados (sem pasta lida, a data em que os dados publicados foram gerados).
+- **Código:** `src/lib/pasta/pasta-do-painel.js`, igual em todos os repositórios de painéis (`central.ts` só dá os tipos). Ao mudar, copie para os outros.
 
 **Para atualizar o site publicado para todos**, gere os dados como abaixo (pela linha de comando) e faça commit de `public/data/`; o deploy publica sozinho a partir da `main`.
 

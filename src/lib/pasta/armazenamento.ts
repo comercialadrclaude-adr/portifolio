@@ -1,8 +1,9 @@
-// Guarda no navegador (IndexedDB) a pasta conectada e o último resultado processado, para o
-// painel abrir já com os dados da pasta. Se o armazenamento estiver bloqueado (janela privada,
+// Guarda no navegador (IndexedDB) o último resultado processado, para o painel abrir já com os
+// dados da pasta. A pasta em si é a da Central de links; a que este painel guardava é só reserva. Se o armazenamento estiver bloqueado (janela privada,
 // dados do site limpos), tudo continua funcionando, só sem lembrar entre as visitas.
 
 import type { HandlePasta } from './arquivos';
+import type { DataArquivo } from './central';
 import type { ResumoPipeline } from './pipeline';
 
 const BANCO = 'painel-r4';
@@ -15,6 +16,8 @@ export interface OrigemDados {
   lidoEm: string;
   arquivosLidos: number;
   impressao: string;
+  /** O arquivo modificado por último entre os lidos (a data embaixo do nome do painel). */
+  maisRecente?: DataArquivo | null;
 }
 
 export interface ResultadoSalvo {
@@ -57,23 +60,12 @@ async function operar<T>(
   }
 }
 
-/**
- * Guarda a pasta e, à parte, o nome dela. O handle só é lido (`lerPasta`) quando a pessoa pede
- * para atualizar da pasta; ao abrir o painel basta o nome, que é texto simples. Assim um problema
- * do navegador com handles guardados nunca impede o painel de abrir.
- */
-export async function guardarPasta(h: HandlePasta): Promise<void> {
-  await operar('readwrite', (l) => l.put(h.name, 'pastaNome'));
-  await operar('readwrite', (l) => l.put(h, 'pasta'));
-}
-export const lerNomePasta = () => operar<string>('readonly', (l) => l.get('pastaNome'));
+/** Pasta que este painel guardava antes da Central de links. */
 export const lerPasta = () => operar<HandlePasta>('readonly', (l) => l.get('pasta'));
 export const guardarResultado = (r: ResultadoSalvo) =>
   operar('readwrite', (l) => l.put(r, 'resultado'));
 export const lerResultado = () => operar<ResultadoSalvo>('readonly', (l) => l.get('resultado'));
 
-export async function esquecerTudo(): Promise<void> {
-  await operar('readwrite', (l) => l.delete('pasta'));
-  await operar('readwrite', (l) => l.delete('pastaNome'));
+export async function esquecerResultado(): Promise<void> {
   await operar('readwrite', (l) => l.delete('resultado'));
 }

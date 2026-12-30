@@ -13,6 +13,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useDados } from './data';
+import { PastaDoPainel } from '@/lib/pasta/central';
 import { useDadosLocais } from './dadosLocais';
 import { Marca } from './Marca';
 import { useApp, type Aba } from './store';
@@ -52,6 +53,8 @@ export function MenuLateral({
   };
   const dadosAte = manifest.status === 'ok' ? manifest.dados.dados_ate : null;
   const geradoEm = manifest.status === 'ok' ? manifest.dados.gerado_em : null;
+  // Data dos dados na tela: o arquivo mais recente da pasta lida ou, sem pasta, a publicação.
+  const atualizadoEm = origem ? origem.maisRecente?.quando : geradoEm && Date.parse(geradoEm);
 
   return (
     <div className="flex h-full flex-col bg-sidebar text-sidebar-text">
@@ -60,6 +63,19 @@ export function MenuLateral({
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold leading-5">Extensões de Rede</p>
           <p className="truncate text-xs text-sidebar-muted">Regional R4 – Interior (RJ)</p>
+          {atualizadoEm ? (
+            <p
+              id="dadosAtualizados"
+              className="mt-1 text-[11px] leading-4 tabular"
+              title={
+                origem?.maisRecente
+                  ? `Arquivo mais recente carregado: ${origem.maisRecente.nome}`
+                  : ''
+              }
+            >
+              {PastaDoPainel.textoData(atualizadoEm)}
+            </p>
+          ) : null}
         </div>
       </div>
 

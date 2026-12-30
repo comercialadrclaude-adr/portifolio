@@ -1,5 +1,5 @@
-// Leitura da pasta dos KMZ no navegador: File System Access API (Chrome, Edge) e, nos demais
-// navegadores, a seleção de pasta/arquivos por <input>. Os arquivos nunca saem do computador.
+// Leitura da pasta dos KMZ no navegador (Chrome, Edge): a pasta vem da Central de links (central.ts).
+// Também aceita arquivos soltos escolhidos por <input>. Os arquivos nunca saem do computador.
 
 export interface ArquivoPasta {
   nome: string;
@@ -29,26 +29,6 @@ export const LIMITE_VARREDURA = 20_000;
 const PROFUNDIDADE_MAXIMA = 6;
 
 export class ErroPasta extends Error {}
-
-export function suportaPasta(): boolean {
-  return typeof window !== 'undefined' && 'showDirectoryPicker' in window;
-}
-
-export async function escolherPasta(): Promise<HandlePasta> {
-  const abrir = (
-    window as unknown as {
-      showDirectoryPicker: (o: { id: string; mode: 'read' }) => Promise<HandlePasta>;
-    }
-  ).showDirectoryPicker;
-  return abrir.call(window, { id: 'painel-r4-kmz', mode: 'read' });
-}
-
-/** Pede (ou confirma) a permissão de leitura. Precisa de um gesto do usuário (clique). */
-export async function garantirPermissao(pasta: HandlePasta): Promise<boolean> {
-  const opcoes = { mode: 'read' } as const;
-  if ((await pasta.queryPermission?.(opcoes)) === 'granted') return true;
-  return (await pasta.requestPermission?.(opcoes)) === 'granted';
-}
 
 /**
  * KMZ, KML ou arquivo sem extensão (o Google Earth exporta assim). A identificação de verdade é

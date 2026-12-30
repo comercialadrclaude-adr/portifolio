@@ -3,6 +3,7 @@ import { fmtDataHora } from '@/lib/format';
 import type { Manifest } from '@/types/data';
 import { AlertTriangle, HardDrive } from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { AvisoPasta } from './AvisoPasta';
 import { BarraSuperior } from './BarraSuperior';
 import { useDados } from './data';
 import { origemEmFrase, useDadosLocais } from './dadosLocais';
@@ -63,6 +64,8 @@ export function App() {
 
       <BarraSuperior aoAbrirMenu={() => setMenuAberto(true)} />
       <FonteDados aberta={fonteAberta} onFechar={fecharFonte} />
+
+      <AvisoPasta />
 
       {origem && (
         <div role="note" className="bg-tint-brand">
